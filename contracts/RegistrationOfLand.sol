@@ -19,8 +19,11 @@ contract Register{
     error AlreadyHashed();
     error InvalidOwner();
     error EmptyHash();
+    error TitleDoesnotExist();
+    error CannotTransferOwnership();
 
     mapping(string => Registered) public reg;
+    //mapping(string =>bool) public lock;
 
     modifier onlyRegistrar {
         if(msg.sender!=registrar){
@@ -30,6 +33,7 @@ contract Register{
     }
 
     event SuccessfulRegistration(string titleNo,address _owner,bytes32 _hashValue);
+    event OwnerTransfer(string titleNo,address from, address to, bytes32 newHashValue);
 
     function register(string memory titleNo,address _owner,bytes32 _hashValue) public onlyRegistrar{
         if(reg[titleNo].owner != address(0)){
@@ -56,4 +60,33 @@ contract Register{
     function confirmHash(string memory titleNo,bytes32 _hashValue) public view returns(bool){
         return reg[titleNo].owner != address(0) && reg[titleNo].hashValue == _hashValue;
     }
+
+    function transferOwnership(string memory titleNo,address newOwner,bytes32 newHash) public onlyRegistrar{
+        if(reg[titleNo].owner == address(0) && reg[titleNo].hashValue == bytes32(0)){
+            revert TitleDoesnotExist();
+        }
+
+        if(newOwner == address(0)){
+            revert InvalidOwner();
+        }
+
+        if(newHash == bytes32(0)){
+            revert EmptyHash();
+        }
+
+        // if(lock[titleNo]==false){
+        //     revert CannotTransferOwnership();
+        // }
+
+        emit OwnerTransfer(titleNo,reg[titleNo].owner,newOwner,newHash);
+
+        reg[titleNo].owner = newOwner;
+        reg[titleNo].hashValue = newHash;
+        //lock[titleNo] = false;
+
+    }
+
+    // function locked(string memory titleNo) public view returns (bool){
+    //     return lock[titleNo] == true;
+    // }
 }
