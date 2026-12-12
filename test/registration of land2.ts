@@ -74,13 +74,15 @@ describe("Register", function(){
         const register = await ethers.deployContract("Register");
 
         await register.register(title,owner1.address,hash);
+        await register.lock(title);
         await register.transferOwnership(title,owner2,hash1);
-        expect(await register.confirmHash(title,hash1)).to.equal(true);
-        expect(await register.confirmHash(title,hash)).to.equal(false);
 
-        await register.transferOwnership(title,owner3.address,hash2)
-        expect(await register.confirmHash(title,hash2)).to.equal(true);
-        expect(await register.confirmHash(title,hash1)).to.equal(false);
+        
+        expect(await register.confirmHash(title,hash1)).to.equal(true);
+        expect(await register.islocked(title)).to.equal(false);
+
+        await expect(register.transferOwnership(title,owner3.address,hash2)).to.be.revertedWithCustomError(register,"CannotTransferOwnership")
+        
     });
 
     it("rejects transfer from a caller who is not the registrar", async function(){
@@ -125,7 +127,9 @@ describe("Register", function(){
         const register = await ethers.deployContract("Register");
 
         await register.register(title,owner1.address,hash);
+        await register.lock(title);
         await register.transferOwnership(title,owner2.address,hash1);
+        await register.lock(title);
         await register.transferOwnership(title,owner3.address,hash2);
 
         const transferEvents = await register.queryFilter(register.filters.OwnerTransfer());
@@ -158,7 +162,9 @@ describe("Register", function(){
         const register = await ethers.deployContract("Register");
 
         await register.register(title,owner1.address,hash);
+        await register.lock(title);
         await register.transferOwnership(title,owner2,hash1);
+        await register.lock(title);
         await register.transferOwnership(title,owner3,hash2);
 
         const transferEvents = await register.queryFilter(register.filters.OwnerTransfer());
@@ -175,4 +181,87 @@ describe("Register", function(){
         expect(transferEvents[1].args[2]).to.equal(owner3.address);
         expect(transferEvents[1].args[3]).to.equal(hash2);
     });
+
+    //lock function tests
+
+    it("only registrar can call lock",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await expect(register.connect(owner).lock(title)).to.be.revertedWithCustomError(register,"RegistrarAccessOnly");
+    });
+
+    it("cannot lock non existing parcels",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await expect(register.lock("FGGED/1093/3")).to.be.revertedWithCustomError(register,"UnableToLock");
+    });
+
+    it("registrar can lock a registered land", async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await register.register(title,owner.address,hash);
+        await register.lock(title);
+
+        expect(await register.islocked(title)).to.equal(true);
+    });
+
+    it("registrar cannot lock already locked parcel",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await register.register(title,owner.address,hash);
+        await register.lock(title);
+
+        await expect(register.lock(title)).to.be.revertedWithCustomError(register,"AlreadyLocked");
+    });
+
+    //unlock function tests
+
+    it("only registrar can call unlock",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await expect(register.connect(owner).unlock(title)).to.be.revertedWithCustomError(register,"RegistrarAccessOnly");
+    });
+
+    it("cannot unlock non existing parcels",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await expect(register.unlock("FGGED/1093/3")).to.be.revertedWithCustomError(register,"UnableToUnlock");
+    });
+
+    it("freshly registered land starts unlocked", async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await register.register(title,owner.address,hash);
+
+        expect(await register.islocked(title)).to.equal(false);
+    });
+
+    it("registrar can unlock already locked parcel",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await register.register(title,owner.address,hash);
+        await register.lock(title);
+
+        await register.unlock(title);
+
+        expect(await register.islocked(title)).to.equal(false);
+    });
+
+    it("registrar cannot unlock already unlocked parcel",async function(){
+        const[registrar,owner] = await ethers.getSigners();
+        const register = await ethers.deployContract("Register");
+
+        await register.register(title,owner.address,hash);
+
+        await expect(register.unlock(title)).to.be.revertedWithCustomError(register,"AlreadyUnlocked")
+    });
+
 });

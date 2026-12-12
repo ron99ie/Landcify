@@ -21,9 +21,13 @@ contract Register{
     error EmptyHash();
     error TitleDoesnotExist();
     error CannotTransferOwnership();
+    error UnableToLock();
+    error  UnableToUnlock();
+    error AlreadyLocked();
+    error AlreadyUnlocked();
 
     mapping(string => Registered) public reg;
-    //mapping(string =>bool) public lock;
+    mapping(string =>bool) public islocked;
 
     modifier onlyRegistrar {
         if(msg.sender!=registrar){
@@ -74,19 +78,39 @@ contract Register{
             revert EmptyHash();
         }
 
-        // if(lock[titleNo]==false){
-        //     revert CannotTransferOwnership();
-        // }
+        if(islocked[titleNo]==false){
+            revert CannotTransferOwnership();
+        }
 
         emit OwnerTransfer(titleNo,reg[titleNo].owner,newOwner,newHash);
 
         reg[titleNo].owner = newOwner;
         reg[titleNo].hashValue = newHash;
-        //lock[titleNo] = false;
+        islocked[titleNo] = false;
 
     }
 
-    // function locked(string memory titleNo) public view returns (bool){
-    //     return lock[titleNo] == true;
-    // }
+    function lock(string memory titleNo) public onlyRegistrar{
+        if(reg[titleNo].owner==address(0) || reg[titleNo].hashValue == bytes32(0)){
+            revert UnableToLock();
+        }
+
+        if(islocked[titleNo] == true){
+            revert AlreadyLocked();
+        }
+
+        islocked[titleNo] = true;
+    }
+    
+    function unlock(string memory titleNo) public onlyRegistrar{
+        if(reg[titleNo].owner==address(0) || reg[titleNo].hashValue == bytes32(0)){
+            revert UnableToUnlock();
+        }
+
+        if(islocked[titleNo] == false){
+            revert AlreadyUnlocked();
+        }
+
+        islocked[titleNo] = false;
+    }
 }
