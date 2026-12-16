@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: SEE LICENSE IN LICENSE
 pragma solidity ^0.8.20;
 
-contract SaleEscrow{
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+contract SaleEscrow is ReentrancyGuard{
 
     address public immutable tokenAddress;
     address public immutable registerAddress;
@@ -11,6 +14,7 @@ contract SaleEscrow{
         tokenAddress = _tokenAddress;
         registerAddress = _registerAddress;
         officer = msg.sender;
+        token = IERC20(_tokenAddress);
     }
 
     error OfficerAccessOnly();
@@ -20,8 +24,21 @@ contract SaleEscrow{
     error LengthMismatch();
     error InvalidShareSum();
     error ZeroPrice();
+    error BuyerAccessOnly();
+    error DealMustBeCreated();
+    error TransferFailed();
+    error AlreadyFunded();
+    error DealDoesntExist();
+    error MustBeFunded();
+    error DealClosed();
+    error DealFrozen();
+    error DealUnfrozen();
 
     event DealCreated(uint256 indexed dealId,string titleNo,address buyer,address[] sellers,uint256[] sharesBps,uint256 price);
+    event Funded(uint256 dealId,address buyer,uint256 amount);
+    event Released(uint256 dealId,address[] to,uint256 amount, uint256[] shares);
+    event Frozen(uint256 _dealId);
+    event Unfrozen(uint256 _dealId);
 
     modifier onlyOfficer {
         if(msg.sender != officer){
@@ -30,9 +47,23 @@ contract SaleEscrow{
         _;
     }
 
+    modifier notClosed(uint256 _dealId) {
+        Status s = record[_dealId].status;
+
+        if(s == Status.released || s == Status.refunded || s == Status.cancelled){
+            revert DealClosed();
+        }
+        _;
+    }
+
     enum Status {
         none,
-        created
+        created,
+        funded,
+        released,
+        refunded,
+        cancelled,
+        frozen
     }
 
     struct Deal {
@@ -43,10 +74,13 @@ contract SaleEscrow{
         uint256[] sharesBps;
         uint256 price;
         Status status;
+        
 
     }
 
     uint256 public dealId;
+    IERC20 public immutable token;
+    
 
     mapping(uint256 =>Deal) private record;
 
@@ -95,4 +129,110 @@ contract SaleEscrow{
     function getDeal(uint256 id) public view returns(Deal memory){
         return record[id];
     }
+
+    function fund(uint256 _dealId) external notClosed(_dealId) {
+        if(_dealId == 0 || _dealId > dealId){
+            revert DealDoesntExist();
+        }
+
+        
+        if(msg.sender !=record[_dealId].buyer){
+            revert BuyerAccessOnly();
+        }
+
+        if(record[_dealId].status == Status.funded){
+            revert AlreadyFunded();
+        }
+        
+        if(record[_dealId].status != Status.created){
+            revert DealMustBeCreated();
+
+        }
+
+        record[_dealId].status = Status.funded;
+
+        bool success = token.transferFrom(msg.sender,address(this),record[_dealId].price);
+        if(!success){
+            revert TransferFailed();
+        }
+
+        emit Funded(_dealId,record[_dealId].buyer,record[_dealId].price);
+
+    }
+
+    function confirm(uint256 _dealId) public notClosed(_dealId) onlyOfficer nonReentrant{
+        
+        uint256 totalPaid;
+        if(record[_dealId].status == Status.frozen){
+            revert DealFrozen();
+        }
+
+        if(record[_dealId].status != Status.funded){
+            revert MustBeFunded();
+        }
+
+        record[_dealId].status = Status.released;
+
+        for(uint256 i = 0;i<record[_dealId].sellers.length;i++){
+            uint256 total = record[_dealId].price*(record[_dealId].sharesBps[i])/10000;
+            
+            totalPaid+=total;
+
+            token.transfer(record[_dealId].sellers[i],total);
+        }
+
+        uint256 leftover = record[_dealId].price - totalPaid;
+
+        if(leftover>0){
+            token.transfer(record[_dealId].sellers[0],leftover);
+        }
+
+        emit Released(_dealId,record[_dealId].sellers,record[_dealId].price,record[_dealId].sharesBps);
+
+        
+    }
+
+    function refund(uint256 _dealId) public notClosed(_dealId) onlyOfficer nonReentrant{
+        if(record[_dealId].status == Status.frozen){
+            revert DealFrozen();
+        }
+
+        if(record[_dealId].status != Status.funded){
+            revert MustBeFunded();
+        }
+
+        record[_dealId].status = Status.refunded;
+
+        token.transfer(record[_dealId].buyer,record[_dealId].price);
+    }
+
+    function cancel(uint256 _dealId) public notClosed(_dealId) onlyOfficer{
+        if(record[_dealId].status != Status.created){
+            revert DealMustBeCreated();
+        }
+
+        record[_dealId].status = Status.cancelled;
+    }
+
+    function freeze(uint256 _dealId) public notClosed(_dealId) onlyOfficer{
+        if (record[_dealId].status != Status.funded) {
+            revert MustBeFunded();
+        }
+
+        record[_dealId].status = Status.frozen;
+
+        emit Frozen(_dealId);
+    }
+
+    function unfreeze(uint256 _dealId) public notClosed(_dealId) onlyOfficer{
+        if(record[_dealId].status != Status.frozen){
+            revert DealUnfrozen();
+        }
+
+        record[_dealId].status = Status.funded;
+
+        emit Unfrozen(_dealId);
+        
+    }
+    
 }

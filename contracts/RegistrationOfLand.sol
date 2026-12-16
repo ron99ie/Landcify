@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 contract Register{
 
     address immutable public registrar;
+    address public escrow;
 
     struct Registered{
         address owner;
@@ -25,12 +26,13 @@ contract Register{
     error  UnableToUnlock();
     error AlreadyLocked();
     error AlreadyUnlocked();
+    error InvalidAddress();
 
     mapping(string => Registered) public reg;
     mapping(string =>bool) public islocked;
 
     modifier onlyRegistrar {
-        if(msg.sender!=registrar){
+        if(msg.sender!=registrar && msg.sender != escrow){
             revert RegistrarAccessOnly();
         }
         _;
@@ -112,5 +114,14 @@ contract Register{
         }
 
         islocked[titleNo] = false;
+    }
+
+    function setEscrow(address _escrow) external onlyRegistrar{
+        if(_escrow == address(0)){
+            revert InvalidAddress();
+        }
+
+        escrow = _escrow;
+
     }
 }
